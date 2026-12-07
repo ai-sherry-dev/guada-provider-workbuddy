@@ -105,6 +105,32 @@ class WorkbuddyAdapter {
     };
   }
 
+  /**
+   * 宿主「获取模型列表」：从账户池取一个同 realm 的账号，拉上游模型表。
+   *
+   * 返回的 id 带 `cn:` / `global:` 前缀，与类型卡里的 modelName 对齐；
+   * 宿主会再用类型卡/preset 补 config。
+   */
+  async syncRemoteModels(config = {}) {
+    const url = String(config.apiUrl || '');
+    const preferred = /workbuddy\.ai/i.test(url) ? 'global' : 'cn';
+
+    let acct = this.pool?.pick ? this.pool.pick({ realm: preferred }) : null;
+    if (!acct && this.pool?.pick) acct = this.pool.pick({});
+    if (!acct) throw new Error(`没有可用的 ${preferred} 账户`);
+
+    const realm = C.realmOf(acct);
+    const list = await upstream.fetchModels(acct);
+    return list.map((m) => {
+      const id = String(m.id || '');
+      return {
+        id: /^(cn|global):/i.test(id) ? id : `${realm}:${id}`,
+        owned_by: realm,
+        name: m.name,
+      };
+    });
+  }
+
   /* ---------------------------- 主入口 ---------------------------- */
 
   async *chatCompletion(params) {

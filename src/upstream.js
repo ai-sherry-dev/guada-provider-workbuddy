@@ -214,8 +214,95 @@ function parseFrame(raw) {
   }
 }
 
+/**
+ * 拉取模型清单。
+ *
+ * CN 主端点是 /v3/config（含完整模型表 + credits 倍率）；
+ * global 走 /v2/enterprises/personal/models。
+ */
+async function fetchModels(a) {
+  const realm = C.realmOf(a);
+  const base = C.BASE[realm].chat;
+  const headers = account.buildCommonHeaders(a, realm);
+  headers.Authorization = `Bearer ${a.accessToken}`;
+  headers['X-User-Id'] = a.uid;
+  if (a.enterpriseId) headers['X-Enterprise-Id'] = a.enterpriseId;
+
+  const candidates =
+    realm === 'global'
+      ? [`${base}/v2/enterprises/personal/models`, `${base}/v3/config`]
+      : [`${base}/v3/config`, `${base}/v2/enterprises/personal/models`];
+
+  let lastErr = null;
+  for (const url of candidates) {
+    try {
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) });
+      if (!res.ok) {
+        lastErr = new Error(`${url} → ${res.status}`);
+        continue;
+      }
+      const json = await res.json();
+      const list = extractModelList(json);
+      if (list.length) return list;
+      lastErr = new Error(`${url} → 响应里没有模型列表`);
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error('无法获取模型列表');
+}
+
+/** 从各种响应形状里提取模型数组 */
+function extractModelList(json) {
+  const d = json?.data || json || {};
+
+  // /v3/config 的真实形状：data.agents[] 里每个 agent 有 models
+  // （一个 agent 是一套模型组合，取并集）
+  const buckets = [
+    d.models, // 直接给模型表
+    d.modelList,
+    d.list,
+    d.enterprises?.personal?.models,
+  ];
+
+  if (Array.isArray(d.agents)) {
+    for (const ag of d.agents) {
+      if (Array.isArray(ag.models)) buckets.push(ag.models);
+      if (Array.isArray(ag.modelList)) buckets.push(ag.modelList);
+    }
+  }
+
+  const seen = new Set();
+  const out = [];
+  for (const b of buckets) {
+    if (!Array.isArray(b)) continue;
+    for (const m of b) {
+      if (!m || typeof m !== 'object') continue;
+      const id = String(m.id || m.modelId || m.model || m.name || '');
+      if (!id || seen.has(id)) continue;
+      // 只收文本模型（embedding/image 由别的供应商处理）
+      const type = String(m.modelType || m.type || 'text').toLowerCase();
+      if (type && type !== 'text' && type !== 'llm') continue;
+      seen.add(id);
+      out.push({
+        id,
+        name: String(m.name || m.displayName || m.descriptionZh || id),
+        contextWindow: Number(m.maxInputTokens || m.contextWindow || m.maxAllowedSize || 0),
+        maxTokens: Number(m.maxOutputTokens || m.maxTokens || 0),
+        supportsImages: !!(m.supportsImages || m.capabilities?.vision),
+        supportsReasoning: !!(m.supportsReasoning || m.reasoning?.supportedEfforts?.length),
+        supportsToolCall: !!(m.supportsToolCall || m.capabilities?.toolCall),
+        vendor: String(m.vendor || ''),
+        credits: String(m.credits || ''),
+      });
+    }
+  }
+  return out;
+}
+
 module.exports = {
   buildChatHeaders,
   prepareBody,
   makeSSEParser,
+  fetchModels,
 };
