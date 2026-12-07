@@ -52,6 +52,7 @@
       var GdTag = ui('GdTag');
       var GdSegmented = ui('GdSegmented');
       var GdFormField = ui('GdFormField');
+      var GdDialog = ui('GdDialog');
 
       var loading = ref(true);
       var busy = ref(false);
@@ -69,6 +70,10 @@
       // 导入
       var showImport = ref(false);
       var importText = ref('');
+
+      // 删除确认（用 GdDialog，不用 window.confirm）
+      var confirmOpen = ref(false);
+      var confirmTarget = ref(null);
 
       // 模型
       var models = ref(null);
@@ -197,13 +202,23 @@
         }
       }
 
-      async function removeAccount(a) {
-        if (!window.confirm('确定删除账户 ' + (a.nickname || a.uid) + ' 吗？')) return;
+      /** 点"删除"：先弹 GdDialog 确认 */
+      function askRemove(a) {
+        confirmTarget.value = a;
+        confirmOpen.value = true;
+      }
+
+      /** 确认后真正删除 */
+      async function confirmRemove() {
+        var a = confirmTarget.value;
+        if (!a) return;
+        confirmOpen.value = false;
+        confirmTarget.value = null;
         busy.value = true;
         error.value = '';
         try {
           await call('wb_remove_account', { uid: a.uid });
-          info.value = '已删除账户';
+          info.value = '已删除账户 ' + (a.nickname || a.uid.slice(0, 8));
           await reload();
         } catch (e) {
           error.value = String((e && e.message) || e);
@@ -436,7 +451,7 @@
           );
         }
         actions.push(
-          h(GdButton, { size: 'small', type: 'danger', plain: true, disabled: busy.value, onClick: function () { removeAccount(a); } },
+          h(GdButton, { size: 'small', type: 'danger', plain: true, disabled: busy.value, onClick: function () { askRemove(a); } },
             slotText('删除')),
         );
 
@@ -793,6 +808,40 @@
           modelsSection(),
           noticeSection(),
           footerNote(),
+
+          /* 删除确认：用宿主 GdDialog，与主界面风格一致 */
+          h(GdDialog, {
+            modelValue: confirmOpen.value,
+            'onUpdate:modelValue': function (v) { confirmOpen.value = v; },
+            title: '删除账户',
+            size: 'sm',
+            onClosed: function () { confirmTarget.value = null; },
+          }, {
+            default: function () {
+              var a = confirmTarget.value;
+              if (!a) return null;
+              return h('div', { class: 'flex flex-col gap-2' }, [
+                h('p', { class: 'm-0 text-sm' },
+                  '确定要删除账户 ' + (a.nickname || a.uid.slice(0, 12)) + ' 吗？'),
+                h('p', { class: 'm-0 text-xs text-gray-500 dark:text-[#8b8d95]' },
+                  '这会删除本机保存的凭据文件。如果该账户在别处仍在使用，不影响其它服务；' +
+                  '如需恢复，重新扫码或导入 auth 文件即可。'),
+                a.credits
+                  ? h('p', { class: 'm-0 text-xs text-amber-600 dark:text-amber-500' },
+                      '注意：该账户还有 ' + fmtNum(a.credits) + ' 积分。')
+                  : null,
+              ]);
+            },
+            footer: function () {
+              return h('div', { class: 'flex justify-end gap-2' }, [
+                h(GdButton, { onClick: function () { confirmOpen.value = false; } }, slotText('取消')),
+                h(GdButton, {
+                  type: 'danger',
+                  onClick: confirmRemove,
+                }, slotText('确认删除')),
+              ]);
+            },
+          }),
         ]);
       };
     },
