@@ -1,13 +1,14 @@
-/**
- * 腾讯 WorkBuddy 设置页
+/* provider-workbuddy — 设置页
  *
- * 四个区块：
- *   1. 账户列表（昵称 / realm / 积分 / 健康状态 / 冷却剩余 / 最近使用）
- *   2. 添加账户（OAuth 扫码）与导入
- *   3. 本次启动统计
- *   4. 模型列表预览
+ * 挂载点：settings slot（设置 → 腾讯 WorkBuddy）
  *
- * 设置页 slot 只传 props 不注入 host，所以 RPC 走 __GuaDaShared__.pluginApi.call。
+ * 风格：直接使用宿主已注册的 Gd* 组件与设置页版式，不自绘按钮/输入框/警示卡。
+ *
+ * 区块：
+ *   1. 账户池（列表 + 状态 + 单账户操作）
+ *   2. 添加账户（OAuth 扫码 / 导入文件）
+ *   3. 本次启动统计（聚合数字 + 最近 20 次请求明细）
+ *   4. 可用模型
  */
 (function () {
   'use strict';
@@ -26,136 +27,11 @@
 
   var PLUGIN_ID = 'provider-workbuddy';
 
-  var S = {
-    root: {
-      fontSize: '13px',
-      lineHeight: '1.6',
-      color: 'var(--gd-color-text)',
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '14px',
-      width: '100%',
-    },
-    title: { fontSize: '17px', fontWeight: 600, margin: 0 },
-    desc: { margin: 0, opacity: 0.75, fontSize: '12.5px' },
-    card: {
-      border: '1px solid var(--gd-color-border, rgba(127,127,127,.25))',
-      borderRadius: '10px',
-      padding: '14px 16px',
-      display: 'flex',
-      flexDirection: 'column',
-      gap: '10px',
-    },
-    label: { fontWeight: 600, fontSize: '13px' },
-    row: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' },
-    col: { display: 'flex', flexDirection: 'column', gap: '6px' },
-    btn: {
-      padding: '6px 14px',
-      borderRadius: '8px',
-      border: '1px solid var(--gd-color-border, rgba(127,127,127,.35))',
-      background: 'var(--gd-color-secondary-surface, transparent)',
-      color: 'inherit',
-      cursor: 'pointer',
-      fontSize: '13px',
-    },
-    btnPrimary: {
-      padding: '6px 14px',
-      borderRadius: '8px',
-      border: '1px solid transparent',
-      background: 'var(--gd-color-primary, #2563eb)',
-      color: '#fff',
-      cursor: 'pointer',
-      fontSize: '13px',
-    },
-    btnDanger: {
-      padding: '4px 10px',
-      borderRadius: '7px',
-      border: '1px solid var(--gd-color-danger, #dc2626)',
-      background: 'transparent',
-      color: 'var(--gd-color-danger, #dc2626)',
-      cursor: 'pointer',
-      fontSize: '11.5px',
-    },
-    btnSm: {
-      padding: '3px 10px',
-      borderRadius: '7px',
-      fontSize: '11.5px',
-      border: '1px solid var(--gd-color-border, rgba(127,127,127,.35))',
-      background: 'transparent',
-      color: 'inherit',
-      cursor: 'pointer',
-    },
-    input: {
-      width: '100%',
-      padding: '7px 10px',
-      borderRadius: '8px',
-      border: '1px solid var(--gd-color-border, rgba(127,127,127,.35))',
-      background: 'var(--gd-color-secondary-surface, transparent)',
-      color: 'inherit',
-      fontFamily: 'inherit',
-      fontSize: '12.5px',
-      boxSizing: 'border-box',
-    },
-    textarea: {
-      width: '100%',
-      minHeight: '80px',
-      padding: '7px 10px',
-      borderRadius: '8px',
-      border: '1px solid var(--gd-color-border, rgba(127,127,127,.35))',
-      background: 'var(--gd-color-secondary-surface, transparent)',
-      color: 'inherit',
-      fontFamily: 'monospace',
-      fontSize: '11.5px',
-      resize: 'vertical',
-      boxSizing: 'border-box',
-    },
-    ok: { color: '#16a34a', fontWeight: 600 },
-    warn: { color: '#d97706' },
-    err: { color: 'var(--gd-color-danger, #dc2626)' },
-    muted: { opacity: 0.62, fontSize: '12px' },
-    dot: { width: '8px', height: '8px', borderRadius: '50%', display: 'inline-block' },
-    badge: {
-      display: 'inline-flex',
-      alignItems: 'center',
-      gap: '5px',
-      padding: '2px 8px',
-      borderRadius: '20px',
-      fontSize: '11px',
-      background: 'var(--gd-color-surface-subtle, rgba(127,127,127,.12))',
-    },
-  };
-
-  function fmtNum(n) {
-    n = Number(n) || 0;
-    if (n >= 1e8) return (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿';
-    if (n >= 1e4) return (n / 1e4).toFixed(1).replace(/\.0$/, '') + ' 万';
-    return String(Math.round(n));
-  }
-
-  function fmtDuration(ms) {
-    if (!ms || ms <= 0) return '';
-    var s = Math.floor(ms / 1000);
-    if (s < 60) return s + 's';
-    var m = Math.floor(s / 60);
-    if (m < 60) return m + 'm';
-    var hr = Math.floor(m / 60);
-    if (hr < 24) return hr + 'h' + (m % 60 ? (m % 60) + 'm' : '');
-    return Math.floor(hr / 24) + 'd' + (hr % 24 ? (hr % 24) + 'h' : '');
-  }
-
-  function ago(ts) {
-    if (!ts) return '—';
-    var d = Date.now() - ts;
-    if (d < 0) d = 0;
-    var s = Math.floor(d / 1000);
-    if (s < 10) return '刚刚';
-    if (s < 60) return s + ' 秒前';
-    var m = Math.floor(s / 60);
-    if (m < 60) return m + ' 分钟前';
-    var hr = Math.floor(m / 60);
-    if (hr < 24) return hr + ' 小时前';
-    return Math.floor(hr / 24) + ' 天前';
-  }
+  var CARD =
+    'rounded-xl border border-gray-200 dark:border-[#2e3035] bg-(--gd-color-surface) overflow-hidden';
+  var SECTION_TITLE = 'text-sm font-semibold text-gray-900 dark:text-[#e8e9ed]';
+  var MUTED = 'text-xs text-gray-500 dark:text-[#8b8d95]';
+  var TINY = 'text-[11px] text-gray-400 dark:text-[#777982]';
 
   var WorkbuddyPanel = {
     name: 'WorkbuddyPanel',
@@ -165,13 +41,25 @@
       host: { type: Object, default: null },
     },
     setup: function (props) {
+      /* 宿主全局注册的 UI 原语 */
+      function ui(name) {
+        var c = shared.vue.resolveComponent ? shared.vue.resolveComponent(name) : name;
+        return typeof c === 'string' ? name : c;
+      }
+      var GdButton = ui('GdButton');
+      var GdInput = ui('GdInput');
+      var GdAlert = ui('GdAlert');
+      var GdTag = ui('GdTag');
+      var GdSegmented = ui('GdSegmented');
+      var GdFormField = ui('GdFormField');
+
       var loading = ref(true);
       var busy = ref(false);
       var error = ref('');
       var info = ref('');
       var overview = ref(null);
 
-      // 登录状态
+      // 登录
       var loginState = ref('');
       var loginUrl = ref('');
       var loginRealm = ref('cn');
@@ -204,7 +92,7 @@
         if (api && typeof api.call === 'function') {
           return api.call(pid.value, method, args);
         }
-        return Promise.reject(new Error('无法调用插件 RPC（缺少 pluginApi）'));
+        return Promise.reject(new Error('无法调用插件 RPC（宿主 API 未就绪）'));
       }
 
       async function reload() {
@@ -230,8 +118,8 @@
           loginUrl.value = r.authUrl;
           loginPending.value = true;
           info.value = r.opened
-            ? '已打开浏览器，请完成登录。完成后本页会自动检测。'
-            : '请手动打开下面的链接完成登录：' + r.authUrl;
+            ? '已用系统浏览器打开授权页，请完成登录。完成后本页会自动检测。'
+            : '请手动打开下方链接完成登录。';
           pollLogin();
         } catch (e) {
           error.value = String((e && e.message) || e);
@@ -253,7 +141,7 @@
             loginState.value = '';
             loginUrl.value = '';
             info.value =
-              '✅ 已添加账户：' +
+              '已添加账户：' +
               ((r.account && (r.account.nickname || r.account.uid)) || '') +
               (r.account && r.account.realm ? '（' + r.account.realm + '）' : '');
             await reload();
@@ -270,7 +158,7 @@
         if (loginState.value) {
           try {
             await call('wb_login_cancel', { state: loginState.value });
-          } catch {}
+          } catch (e) {}
         }
         if (loginTimer) clearInterval(loginTimer);
         loginTimer = null;
@@ -324,12 +212,13 @@
         }
       }
 
-      async function refreshToken(a) {
+      async function refreshTokenOne(a) {
         busy.value = true;
         error.value = '';
         try {
           var r = await call('wb_refresh_token', { uid: a.uid });
-          info.value = 'token 已续期，剩余 ' + Math.round(r.expiresInMinutes / 60) + ' 小时';
+          info.value =
+            'token 已续期，剩余 ' + Math.round((r.expiresInMinutes || 0) / 60) + ' 小时';
           await reload();
         } catch (e) {
           error.value = String((e && e.message) || e);
@@ -344,16 +233,17 @@
         info.value = '';
         try {
           var r = await call('wb_refresh_credits', {});
-          var okCount = (r.results || []).filter(function (x) {
+          var results = r.results || [];
+          var okCount = results.filter(function (x) {
             return x.ok;
           }).length;
-          var failCount = (r.results || []).length - okCount;
+          var failCount = results.length - okCount;
           info.value = '积分刷新完成：成功 ' + okCount + '，失败 ' + failCount;
           if (failCount) {
-            var firstErr = (r.results || []).find(function (x) {
+            var firstErr = results.find(function (x) {
               return !x.ok;
             });
-            if (firstErr) error.value = '部分失败：' + firstErr.error;
+            if (firstErr) error.value = '部分账户失败：' + firstErr.error;
           }
           await reload();
         } catch (e) {
@@ -415,198 +305,245 @@
         });
       }
 
-      /* ---- 渲染片段 ---- */
+      /* ---------------- 小工具 ---------------- */
 
-      function statusBadge(a) {
-        if (a.manualDisabled) {
-          return h('span', { style: S.badge }, [
-            h('span', { style: [S.dot, { background: '#6b7280' }] }),
-            '手动停用',
-          ]);
+      function fmtNum(n) {
+        n = Number(n) || 0;
+        if (n >= 1e8) return (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿';
+        if (n >= 1e4) return (n / 1e4).toFixed(1).replace(/\.0$/, '') + ' 万';
+        return String(Math.round(n));
+      }
+
+      function fmtDuration(ms) {
+        if (!ms || ms <= 0) return '';
+        var s = Math.floor(ms / 1000);
+        if (s < 60) return s + 's';
+        var m = Math.floor(s / 60);
+        if (m < 60) return m + 'm';
+        var hr = Math.floor(m / 60);
+        if (hr < 24) return hr + 'h' + (m % 60 ? (m % 60) + 'm' : '');
+        return Math.floor(hr / 24) + 'd' + (hr % 24 ? (hr % 24) + 'h' : '');
+      }
+
+      function fmtMs(ms) {
+        if (!ms || ms <= 0) return '—';
+        if (ms < 1000) return Math.round(ms) + 'ms';
+        return (ms / 1000).toFixed(2) + 's';
+      }
+
+      function fmtClock(ts) {
+        if (!ts) return '—';
+        try {
+          return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false });
+        } catch (e) {
+          return '—';
         }
-        if (a.disabled) {
-          return h('span', { style: S.badge }, [
-            h('span', { style: [S.dot, { background: '#dc2626' }] }),
-            '已禁用',
-          ]);
-        }
-        if (a.tokenExpired) {
-          return h('span', { style: S.badge }, [
-            h('span', { style: [S.dot, { background: '#dc2626' }] }),
-            a.hasRefreshToken ? 'token 过期（可续期）' : 'token 已过期',
-          ]);
-        }
-        if (a.cooling) {
-          return h('span', { style: S.badge }, [
-            h('span', { style: [S.dot, { background: '#d97706' }] }),
-            '冷却 ' + fmtDuration(a.coolRemainingMs),
-          ]);
-        }
-        if (a.inFlight > 0) {
-          return h('span', { style: S.badge }, [
-            h('span', { style: [S.dot, { background: '#2563eb' }] }),
-            '使用中 ' + a.inFlight,
-          ]);
-        }
-        return h('span', { style: S.badge }, [
-          h('span', { style: [S.dot, { background: '#16a34a' }] }),
-          '可用',
+      }
+
+      function ago(ts) {
+        if (!ts) return '—';
+        var d = Date.now() - ts;
+        if (d < 0) d = 0;
+        var s = Math.floor(d / 1000);
+        if (s < 10) return '刚刚';
+        if (s < 60) return s + ' 秒前';
+        var m = Math.floor(s / 60);
+        if (m < 60) return m + ' 分钟前';
+        var hr = Math.floor(m / 60);
+        if (hr < 24) return hr + ' 小时前';
+        return Math.floor(hr / 24) + ' 天前';
+      }
+
+      function sectionHeader(title, right) {
+        return h('div', { class: 'flex items-center justify-between gap-4 mb-3' }, [
+          h('h3', { class: SECTION_TITLE }, title),
+          right || null,
         ]);
       }
 
+      /* 组件插槽用函数形式，避免 Vue 的 "Non-function value for default slot" 告警 */
+      function slotText(text) {
+        return { default: function () { return text; } };
+      }
+      function slotNodes(nodes) {
+        return { default: function () { return nodes; } };
+      }
+
+      /* ---------------- 区块 ---------------- */
+
+      function accountStatusTag(a) {
+        if (a.manualDisabled) {
+          return h(GdTag, { type: 'info', effect: 'plain', size: 'small' }, slotText('手动停用'));
+        }
+        if (a.disabled) {
+          return h(GdTag, { type: 'danger', effect: 'plain', size: 'small' }, slotText('已禁用'));
+        }
+        if (a.tokenExpired) {
+          return h(GdTag, { type: 'danger', effect: 'plain', size: 'small' },
+            slotText(a.hasRefreshToken ? 'token 过期' : '已完成'));
+        }
+        if (a.cooling) {
+          return h(GdTag, { type: 'warning', effect: 'plain', size: 'small' },
+            slotText('冷却 ' + fmtDuration(a.coolRemainingMs)));
+        }
+        if (a.inFlight > 0) {
+          return h(GdTag, { type: 'info', effect: 'plain', size: 'small' },
+            slotText('使用中 ' + a.inFlight));
+        }
+        return h(GdTag, { type: 'success', effect: 'plain', size: 'small' }, slotText('可用'));
+      }
+
       function accountCard(a) {
-        var rows = [];
+        var metaParts = [];
+        metaParts.push('积分 ' + fmtNum(a.credits));
+        if (a.creditsExpiring) metaParts.push('将过期 ' + fmtNum(a.creditsExpiring));
+        metaParts.push('成功 ' + a.successCount + ' / 失败 ' + a.errTotal);
+        if (a.lastUsed) metaParts.push('上次 ' + ago(a.lastUsed));
 
-        rows.push(
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } }, [
-            h('span', { style: { fontWeight: 600, fontSize: '13.5px' } }, a.nickname || a.uid.slice(0, 12)),
-            h('span', {
-              style: {
-                fontSize: '10.5px',
-                padding: '1px 6px',
-                borderRadius: '4px',
-                background: a.realm === 'global' ? 'rgba(37,99,235,.14)' : 'rgba(22,163,74,.14)',
-                color: a.realm === 'global' ? '#2563eb' : '#16a34a',
-              },
-            }, a.realm === 'global' ? 'GLOBAL' : 'CN'),
-            statusBadge(a),
-          ]),
-        );
-
-        var meta = [];
-        meta.push('积分 ' + fmtNum(a.credits));
-        if (a.creditsExpiring) meta.push('即将过期 ' + fmtNum(a.creditsExpiring));
-        meta.push('成功 ' + a.successCount + ' / 失败 ' + a.errTotal);
-        if (a.lastUsed) meta.push('上次使用 ' + ago(a.lastUsed));
-        rows.push(h('div', { style: S.muted }, meta.join(' · ')));
-
-        if (a.disabled && a.disabledReason) {
-          rows.push(h('div', { style: { fontSize: '11.5px', color: '#dc2626' } }, '禁用原因：' + a.disabledReason));
-        }
-        if (a.cooling && a.reason) {
-          rows.push(h('div', { style: { fontSize: '11.5px', color: '#d97706' } }, '冷却原因：' + a.reason));
-        }
+        var tokenLine = null;
         if (a.expiresAt) {
           var mins = Math.round((a.expiresAt - Date.now()) / 60000);
           var txt;
           if (a.tokenExpired) {
-            txt = '已过期 ' + Math.abs(Math.round(mins / 1440)) + ' 天';
-          } else if (mins <= 0) {
-            txt = '已过期';
+            txt = 'token 已过期 ' + Math.abs(Math.round(mins / 1440)) + ' 天';
           } else if (mins > 1440) {
-            txt = Math.round(mins / 1440) + ' 天后过期';
+            txt = 'token ' + Math.round(mins / 1440) + ' 天后过期';
           } else {
-            txt = mins + ' 分钟后过期';
+            txt = 'token ' + mins + ' 分钟后过期';
           }
-          rows.push(
-            h('div', { style: { fontSize: '11.5px', opacity: 0.7 } }, [
-              'token ',
-              h('span', { style: a.tokenExpired ? S.err : a.needsRefresh ? S.warn : null }, txt),
-            ]),
-          );
+          tokenLine = h('span', {
+            class: a.tokenExpired
+              ? 'text-red-600 dark:text-red-400'
+              : a.needsRefresh
+                ? 'text-amber-600 dark:text-amber-500'
+                : '',
+          }, txt);
         }
 
         var actions = [
-          h('button', {
-            style: S.btnSm,
-            disabled: busy.value,
-            onClick: function () { toggleEnabled(a); },
-          }, a.manualDisabled ? '启用' : '停用'),
+          h(GdButton, { size: 'small', disabled: busy.value, onClick: function () { toggleEnabled(a); } },
+            slotText(a.manualDisabled ? '启用' : '停用')),
         ];
-        if (a.disabled || a.cooling) {
-          actions.push(h('button', { style: S.btnSm, disabled: busy.value, onClick: function () { revive(a); } }, '恢复'));
+        if (a.disabled || a.cooling || a.tokenExpired) {
+          actions.push(
+            h(GdButton, { size: 'small', disabled: busy.value, onClick: function () { revive(a); } }, slotText('恢复')),
+          );
         }
         if (a.hasRefreshToken) {
-          actions.push(h('button', { style: S.btnSm, disabled: busy.value, onClick: function () { refreshToken(a); } }, '续期'));
+          actions.push(
+            h(GdButton, { size: 'small', disabled: busy.value, onClick: function () { refreshTokenOne(a); } },
+              slotText('续期')),
+          );
         }
-        actions.push(h('button', { style: S.btnDanger, disabled: busy.value, onClick: function () { removeAccount(a); } }, '删除'));
-        rows.push(h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '2px' } }, actions));
+        actions.push(
+          h(GdButton, { size: 'small', type: 'danger', plain: true, disabled: busy.value, onClick: function () { removeAccount(a); } },
+            slotText('删除')),
+        );
 
-        return h('div', {
-          style: {
-            border: '1px solid var(--gd-color-border, rgba(127,127,127,.2))',
-            borderRadius: '8px',
-            padding: '10px 12px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '5px',
-            opacity: a.manualDisabled ? 0.55 : 1,
+        return h(
+          'div',
+          {
+            class:
+              'px-4 py-3.5 border-t border-gray-100 dark:border-[#2e3035] first:border-t-0' +
+              (a.manualDisabled ? ' opacity-55' : ''),
           },
-        }, rows);
+          [
+            h('div', { class: 'flex items-center gap-2 flex-wrap' }, [
+              h('span', { class: 'text-sm font-medium text-gray-900 dark:text-[#e8e9ed]' },
+                a.nickname || a.uid.slice(0, 12)),
+              h('span', {
+                class:
+                  'text-[10px] px-1.5 py-0.5 rounded ' +
+                  (a.realm === 'global'
+                    ? 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300'
+                    : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'),
+              }, a.realm === 'global' ? 'GLOBAL' : 'CN'),
+              accountStatusTag(a),
+            ]),
+            h('div', { class: 'mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 ' + MUTED }, [
+              h('span', null, metaParts.join(' · ')),
+              tokenLine,
+            ]),
+            a.disabled && a.disabledReason
+              ? h('div', { class: 'mt-1 text-xs text-red-600 dark:text-red-400 break-all' },
+                  '禁用：' + a.disabledReason)
+              : null,
+            a.cooling && a.reason
+              ? h('div', { class: 'mt-1 text-xs text-amber-600 dark:text-amber-500' },
+                  '冷却：' + a.reason)
+              : null,
+            h('div', { class: 'mt-2 flex flex-wrap gap-2' }, actions),
+          ],
+        );
       }
 
-      function accountsBlock() {
+      function accountsSection() {
         var ov = overview.value;
         if (!ov) return null;
 
         var list = ov.accounts || [];
         var sum = ov.summary || {};
 
-        var header = h('div', { style: S.row }, [
-          h('span', { style: S.label }, '账户池'),
-          h('span', { style: S.muted },
-            '共 ' + (sum.total || 0) + ' · 可用 ' + (sum.healthy || 0) +
-            ' · 冷却 ' + (sum.cooling || 0) + ' · 停用 ' + (sum.disabled || 0) +
-            ' · 粘性会话 ' + (sum.stickySessions || 0)),
-          h('button', { style: { ...S.btnSm, marginLeft: 'auto' }, disabled: busy.value, onClick: reload }, '刷新'),
-        ]);
+        var header = sectionHeader(
+          '账户池',
+          h('div', { class: 'flex items-center gap-2' }, [
+            h('span', { class: MUTED },
+              '共 ' + (sum.total || 0) + ' · 可用 ' + (sum.healthy || 0) +
+              ' · 冷却 ' + (sum.cooling || 0) + ' · 停用 ' + (sum.disabled || 0) +
+              ' · 粘性 ' + (sum.stickySessions || 0)),
+            h(GdButton, { size: 'small', disabled: busy.value, onClick: reload }, slotText('刷新')),
+          ]),
+        );
 
         var body;
         if (!list.length) {
-          body = h('p', { style: { ...S.muted, margin: 0 } },
-            '还没有账户。点击下面的「添加账户」扫码登录，或导入已有的账户文件。');
+          body = h('div', { class: 'px-4 py-6 text-center ' + MUTED },
+            '还没有账户。在下面的「添加账户」里扫码登录，或导入已有的账户文件。');
         } else {
-          body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } }, list.map(accountCard));
+          body = h('div', null, list.map(accountCard));
         }
 
-        return h('div', { style: S.card }, [header, body]);
+        return h('section', null, [header, h('div', { class: CARD }, [body])]);
       }
 
-      function addBlock() {
+      function addSection() {
         var children = [
-          h('div', { style: S.row }, [
-            h('span', { style: S.label }, '添加账户'),
+          h('div', { class: 'px-4 py-3.5 flex flex-wrap items-center gap-3' }, [
             h('button', {
-              style: { ...S.btnPrimary, marginLeft: 'auto' },
+              class:
+                'inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium ' +
+                'bg-(--gd-color-primary) text-white disabled:opacity-50',
               disabled: busy.value || loginPending.value,
               onClick: function () { startLogin('cn'); },
             }, '扫码登录（国内版）'),
-            h('button', {
-              style: S.btn,
+            h(GdButton, {
               disabled: busy.value || loginPending.value,
               onClick: function () { startLogin('global'); },
-            }, '国际版'),
-            h('button', {
-              style: S.btn,
+            }, slotText('国际版')),
+            h(GdButton, {
               disabled: busy.value,
               onClick: function () { showImport.value = !showImport.value; },
-            }, showImport.value ? '收起导入' : '导入文件'),
+            }, slotText(showImport.value ? '收起导入' : '导入文件')),
+            h(GdButton, {
+              disabled: busy.value,
+              onClick: refreshCredits,
+            }, slotText('刷新全部积分')),
           ]),
         ];
 
         if (loginPending.value) {
           children.push(
-            h('div', {
-              style: {
-                padding: '9px 12px',
-                borderRadius: '8px',
-                background: 'rgba(37,99,235,.08)',
-                border: '1px solid rgba(37,99,235,.3)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '6px',
-              },
-            }, [
-              h('div', { style: { fontSize: '12.5px' } },
+            h('div', { class: 'px-4 py-3.5 border-t border-gray-100 dark:border-[#2e3035] flex flex-col gap-2' }, [
+              h('div', { class: 'text-xs text-gray-600 dark:text-[#8b8d95]' },
                 '等待登录完成（' + (loginRealm.value === 'global' ? '国际版' : '国内版') + '）…'),
               h('a', {
                 href: loginUrl.value,
                 target: '_blank',
                 rel: 'noopener',
-                style: { fontSize: '11.5px', wordBreak: 'break-all', color: '#2563eb' },
+                class: 'text-[11.5px] break-all text-blue-600 dark:text-blue-400',
               }, loginUrl.value),
               h('div', null, [
-                h('button', { style: S.btnSm, onClick: cancelLogin }, '取消'),
+                h(GdButton, { size: 'small', onClick: cancelLogin }, slotText('取消')),
               ]),
             ]),
           );
@@ -614,32 +551,29 @@
 
         if (showImport.value) {
           children.push(
-            h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } }, [
-              h('p', { style: { ...S.muted, margin: 0 } },
+            h('div', { class: 'px-4 py-3.5 border-t border-gray-100 dark:border-[#2e3035] flex flex-col gap-3' }, [
+              h('p', { class: 'm-0 ' + MUTED },
                 '粘贴 workbuddy-<uid>.json 的完整内容（与 workbuddy2api 的 auths 格式一致）。'),
-              h('textarea', {
-                style: S.textarea,
-                placeholder: '{\n  "account": {"uid": "...", "nickname": "..."},\n  "auth": {"accessToken": "...", "refreshToken": "..."}\n}',
-                value: importText.value,
-                onInput: function (e) { importText.value = e.target.value; },
-              }),
+              h(GdFormField, { label: '账户文件内容' }, slotNodes([
+                h(GdInput, {
+                  type: 'textarea',
+                  rows: 6,
+                  modelValue: importText.value,
+                  'onUpdate:modelValue': function (v) { importText.value = v; },
+                  placeholder: '{\n  "account": {"uid": "...", "nickname": "..."},\n  "auth": {"accessToken": "...", "refreshToken": "..."}\n}',
+                }),
+              ])),
               h('div', null, [
-                h('button', { style: S.btnPrimary, disabled: busy.value, onClick: doImport }, '导入'),
+                h(GdButton, { type: 'primary', loading: busy.value, onClick: doImport }, slotText('导入')),
               ]),
             ]),
           );
         }
 
-        children.push(
-          h('div', { style: S.row }, [
-            h('button', { style: S.btnSm, disabled: busy.value, onClick: refreshCredits }, '刷新全部积分'),
-          ]),
-        );
-
-        return h('div', { style: S.card }, children);
+        return h('section', null, [sectionHeader('添加账户'), h('div', { class: CARD }, children)]);
       }
 
-      function statsBlock() {
+      function statsSection() {
         var ov = overview.value;
         if (!ov || !ov.stats) return null;
         var s = ov.stats;
@@ -655,6 +589,68 @@
           { k: '在途', v: String(s.inflight) },
         ];
 
+        var recent = Array.isArray(s.recent) ? s.recent.slice().reverse() : [];
+        var gridStyle = {
+          display: 'grid',
+          gridTemplateColumns:
+            '76px minmax(60px, 1fr) minmax(56px, 1fr) minmax(56px, 1fr) minmax(76px, 1fr)',
+          gap: '8px',
+          alignItems: 'center',
+        };
+
+        var table = null;
+        if (recent.length) {
+          var header = h('div', {
+            style: {
+              ...gridStyle,
+              padding: '8px 12px',
+              background: 'var(--gd-color-surface-subtle)',
+              fontSize: '11px',
+              color: 'var(--gd-color-text-gray)',
+            },
+          }, ['时间', '上下文', '首字', '耗时', '速率'].map(function (label) {
+            // 每个表头必须是独立 grid item；直接传字符串会被合并成一个匿名文本项
+            return h('span', null, label);
+          }));
+
+          var rows = recent.map(function (r) {
+            return h('div', {
+              style: {
+                ...gridStyle,
+                padding: '8px 12px',
+                borderTop: '1px solid var(--gd-color-border)',
+                fontSize: '12px',
+              },
+              title: [r.model, r.realm, r.error].filter(Boolean).join(' · '),
+            }, [
+              h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, [
+                h('span', {
+                  style: {
+                    width: '6px',
+                    height: '6px',
+                    borderRadius: '50%',
+                    flexShrink: 0,
+                    background: r.ok ? 'var(--gd-color-success)' : 'var(--gd-color-danger)',
+                  },
+                }),
+                h('span', { style: { fontVariantNumeric: 'tabular-nums' } }, fmtClock(r.at)),
+              ]),
+              h('div', { title: r.model || '' }, r.context ? '≈ ' + fmtNum(r.context) : '—'),
+              h('div', null, fmtMs(r.firstMs)),
+              h('div', null, fmtMs(r.ms)),
+              h('div', null, r.rate ? r.rate.toFixed(1) + ' tok/s' : '—'),
+            ]);
+          });
+
+          table = h('div', {
+            class: 'mt-4 rounded-xl border border-gray-200 dark:border-[#2e3035] bg-(--gd-color-surface) overflow-hidden',
+          }, [
+            h('div', { style: { overflowX: 'auto' } }, [
+              h('div', { style: { minWidth: '440px' } }, [header].concat(rows)),
+            ]),
+          ]);
+        }
+
         var byAcct = s.byAccount || {};
         var hits = Object.keys(byAcct)
           .map(function (uid) {
@@ -663,159 +659,141 @@
           })
           .sort(function (x, y) { return y.n - x.n; });
 
-        return h('div', { style: S.card }, [
-          h('div', { style: S.row }, [
-            h('span', { style: S.label }, '本次启动统计'),
-            h('span', { style: S.muted }, '已运行 ' + fmtDuration(s.uptimeMs)),
-          ]),
+        return h('section', null, [
+          sectionHeader('本次启动统计',
+            h('div', { class: 'flex items-center gap-2' }, [
+              h('span', { class: MUTED }, '已运行 ' + fmtDuration(s.uptimeMs)),
+              h(GdButton, { size: 'small', onClick: function () { reload(); } }, slotText('刷新')),
+            ])),
           h('div', {
             style: {
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(105px, 1fr))',
-              gap: '8px',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+              gap: '12px',
             },
           }, cells.map(function (c) {
             return h('div', {
-              style: {
-                padding: '8px 10px',
-                borderRadius: '8px',
-                background: 'var(--gd-color-surface-subtle, rgba(127,127,127,.09))',
-              },
+              class: 'rounded-xl border border-gray-200 dark:border-[#2e3035] bg-(--gd-color-surface) px-4 py-3',
             }, [
-              h('div', { style: { fontSize: '11.5px', opacity: 0.7 } }, c.k),
-              h('div', { style: { fontSize: '15px', fontWeight: 600, marginTop: '2px' } }, c.v),
+              h('div', { class: MUTED }, c.k),
+              h('div', { class: 'mt-1 text-xl font-semibold text-gray-900 dark:text-[#e8e9ed]' }, c.v),
             ]);
           })),
           hits.length
-            ? h('div', { style: { ...S.muted, marginTop: '2px' } },
+            ? h('div', { class: 'mt-3 ' + MUTED },
                 '账户命中：' + hits.map(function (x) { return x.label + ' ×' + x.n; }).join(' · '))
             : null,
+          table,
+          h('div', { class: 'mt-2 ' + TINY },
+            recent.length ? '最近 20 次请求（仅内存，重启清零）' : '暂无请求记录'),
           s.lastError
-            ? h('div', { style: { fontSize: '11.5px', color: '#dc2626', wordBreak: 'break-word' } },
-                '上次错误（' + ago(s.lastErrorAt) + '）：' + s.lastError)
+            ? h('div', { class: 'mt-2 text-xs text-red-700 dark:text-red-300 break-all' },
+                '上次错误：' + s.lastError)
             : null,
-          h('div', { style: { fontSize: '11.5px', opacity: 0.7 } },
-            '统计仅保留在内存里，重启 guada 后清零。'),
         ]);
       }
 
-      function modelsBlock() {
+      function modelsSection() {
         var children = [
-          h('div', { style: S.row }, [
-            h('span', { style: S.label }, '可用模型'),
-            h('button', {
-              style: S.btnSm,
-              disabled: modelsBusy.value,
+          h('div', { class: 'px-4 py-3.5 flex flex-wrap items-center gap-3' }, [
+            h(GdButton, {
+              size: 'small',
+              loading: modelsBusy.value,
               onClick: function () { loadModels('cn'); },
-            }, modelsBusy.value ? '读取中…' : '国内版'),
-            h('button', {
-              style: S.btnSm,
-              disabled: modelsBusy.value,
+            }, slotText('国内版')),
+            h(GdButton, {
+              size: 'small',
+              loading: modelsBusy.value,
               onClick: function () { loadModels('global'); },
-            }, '国际版'),
+            }, slotText('国际版')),
+            models.value && models.value.length
+              ? h('span', { class: MUTED }, '已加载 ' + models.value.length + ' 个（' + modelsRealm.value + '）')
+              : null,
           ]),
         ];
 
         if (modelsError.value) {
-          children.push(h('p', { style: { ...S.muted, margin: 0, color: '#dc2626' } }, modelsError.value));
+          children.push(
+            h('div', { class: 'px-4 py-3.5 border-t border-gray-100 dark:border-[#2e3035]' }, [
+              h(GdAlert, { type: 'error', showIcon: true, title: '模型列表读取失败' }, slotNodes([
+                h('p', { class: 'm-0 break-all' }, modelsError.value),
+              ])),
+            ]),
+          );
         } else if (models.value && models.value.length) {
           children.push(
-            h('div', {
-              style: {
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
-                gap: '6px',
-                maxHeight: '260px',
-                overflowY: 'auto',
-              },
-            }, models.value.map(function (m) {
-              return h('div', {
+            h('div', { class: 'px-4 py-3.5 border-t border-gray-100 dark:border-[#2e3035]' }, [
+              h('div', {
                 style: {
-                  padding: '6px 9px',
-                  borderRadius: '7px',
-                  background: 'var(--gd-color-surface-subtle, rgba(127,127,127,.08))',
-                  fontSize: '11.5px',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                  gap: '6px',
+                  maxHeight: '280px',
+                  overflowY: 'auto',
                 },
-              }, [
-                h('div', { style: { fontWeight: 600 } }, m.id),
-                h('div', { style: { opacity: 0.65, fontSize: '10.5px' } },
-                  [m.vendor, m.contextWindow ? fmtNum(m.contextWindow) + ' ctx' : '']
-                    .filter(Boolean).join(' · ') || '—'),
-              ]);
-            })),
+              }, models.value.map(function (m) {
+                return h('div', {
+                  class: 'px-2.5 py-1.5 rounded-lg text-[11.5px]',
+                  style: { background: 'var(--gd-color-surface-subtle)' },
+                }, [
+                  h('div', { class: 'font-medium truncate', title: m.id }, m.id),
+                  h('div', { class: 'opacity-65 text-[10.5px] truncate' },
+                    [m.vendor, m.contextWindow ? fmtNum(m.contextWindow) + ' ctx' : '']
+                      .filter(Boolean).join(' · ') || '—'),
+                ]);
+              })),
+            ]),
           );
         } else {
           children.push(
-            h('p', { style: { ...S.muted, margin: 0 } }, '点上方按钮拉取模型清单（需要至少一个可用账户）。'),
+            h('div', { class: 'px-4 py-3.5 border-t border-gray-100 dark:border-[#2e3035] ' + MUTED },
+              '点上方按钮拉取模型清单（需要至少一个可用账户）。'),
           );
         }
 
-        return h('div', { style: S.card }, children);
+        return h('section', null, [sectionHeader('可用模型'), h('div', { class: CARD }, children)]);
       }
 
-      function disclaimerBlock() {
-        return h('div', {
-          style: {
-            padding: '10px 13px',
-            borderRadius: '9px',
-            border: '1.5px solid rgba(220,38,38,.5)',
-            background: 'rgba(220,38,38,.06)',
-            fontSize: '12px',
-            lineHeight: '1.7',
-            color: 'var(--gd-color-danger, #dc2626)',
-          },
-        }, [
-          h('b', null, '非官方插件 · 与腾讯无关 · 有封号风险 · 仅供学习参考。'),
+      function noticeSection() {
+        return h(GdAlert, {
+          type: 'warning',
+          showIcon: true,
+          title: '与其它网关共用账户时注意',
+        }, slotNodes([
+          h('p', { class: 'm-0 text-xs leading-relaxed' },
+            'refresh_token 是单次性的，每次续期都会换新。同一个账户不要同时交给本插件和 workbuddy2api（或其它网关）使用，否则会互相踢掉。建议给本插件分配独立账户。'),
+        ]));
+      }
+
+      function footerNote() {
+        return h('p', { class: 'm-0 text-xs text-gray-400 dark:text-[#777982] leading-relaxed' }, [
+          '非官方插件，与腾讯无关，仅供学习参考；建议使用小号并自行承担使用风险。',
           h('br'),
-          '请使用小号测试。自动化调用可能违反服务条款，后果由使用者自行承担。',
-        ]);
-      }
-
-      function conflictWarning() {
-        return h('div', {
-          style: {
-            padding: '9px 12px',
-            borderRadius: '8px',
-            border: '1px solid rgba(217,119,6,.45)',
-            background: 'rgba(217,119,6,.07)',
-            fontSize: '12px',
-            lineHeight: '1.65',
-          },
-        }, [
-          h('b', null, '⚠️ 与其它网关共用账户时注意：'),
-          ' refresh_token 是单次性的，每次续期都会换新。同一个账户不要同时交给本插件和 workbuddy2api（或其它网关）使用，否则会互相踢掉。请给本插件分配独立账户。',
+          '在「设置 → 模型供应商」添加腾讯 WorkBuddy 时 API Key 随便填即可，插件完全忽略它，只使用这里的账户池。',
         ]);
       }
 
       return function render() {
-        return h('div', { style: S.root }, [
-          h('h1', { style: S.title }, '腾讯 WorkBuddy'),
-          h('p', { style: S.desc },
-            '插件自持账户池：多账户加权轮替、会话粘性、429 冷却与自动换号。API Key 随便填，插件完全忽略它。'),
-
-          disclaimerBlock(),
-
-          loading.value ? h('p', { style: S.muted }, '正在读取账户池…') : null,
-
-          error.value ? h('p', { style: S.err }, '❌ ' + error.value) : null,
-          info.value ? h('p', { style: S.ok }, '✅ ' + info.value) : null,
-
-          accountsBlock(),
-          addBlock(),
-          statsBlock(),
-          modelsBlock(),
-          conflictWarning(),
-
-          h('div', { style: S.card }, [
-            h('span', { style: S.label }, '说明'),
-            h('ul', { style: { margin: 0, paddingLeft: '18px', ...S.muted } }, [
-              h('li', null, '账户与池状态存在插件数据目录，不会上传。'),
-              h('li', null, '选号策略：成本分层 → 积分/闲置加权 → Top5 加权随机 → 防撞号。'),
-              h('li', null, '429 冷却优先对齐上游「将在…重置」的墙钟，其次 Retry-After，最后指数退避。'),
-              h('li', null, '6004 模型级限流只冷却该模型，其它模型仍可用。'),
-              h('li', null, '会话粘性让同一对话固定落在同一账户，命中上游前缀缓存。'),
-            ]),
+        return h('div', { class: 'space-y-8' }, [
+          h('div', null, [
+            h('h1', { class: 'text-xl font-bold text-gray-900 dark:text-[#e8e9ed]' }, '腾讯 WorkBuddy'),
+            h('p', { class: 'mt-1 text-sm text-gray-500 dark:text-[#8b8d95]' },
+              '插件自持账户池：多账户加权轮替、会话粘性、429 冷却与自动换号。'),
           ]),
+
+          loading.value
+            ? h('p', { class: 'm-0 ' + MUTED }, '正在读取账户池…')
+            : null,
+
+          error.value ? h(GdAlert, { type: 'error', showIcon: true }, slotText(error.value)) : null,
+          info.value ? h(GdAlert, { type: 'success', showIcon: true }, slotText(info.value)) : null,
+
+          accountsSection(),
+          addSection(),
+          statsSection(),
+          modelsSection(),
+          noticeSection(),
+          footerNote(),
         ]);
       };
     },

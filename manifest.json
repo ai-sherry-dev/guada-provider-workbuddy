@@ -7,7 +7,7 @@
   "category": "user",
   "providerApi": 1,
   "main": "index.js",
-  "icon": "assets/logo.svg",
+  "icon": "assets/icon.png",
   "provides": {
     "providerAdapters": "index.js",
     "providerTypes": ["types/*.yaml"],

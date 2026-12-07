@@ -17,6 +17,37 @@ const { StickyRouter } = require('./session');
 
 const { ErrKind } = classify;
 
+/**
+ * 粗略估算上下文 token（发请求前用，用于「最近请求」列表）。
+ *
+ * 不追求精确：中英混合按约 3 字符/token 折中，图片按 1000 token/张估。
+ * 真正的 prompt_tokens 以上游 usage 为准，仍会记在聚合统计里。
+ */
+function estimateContextTokens(system, messages) {
+  let chars = 0;
+  let images = 0;
+
+  if (system) chars += String(system).length;
+
+  for (const msg of messages || []) {
+    const content = msg && msg.content;
+    if (Array.isArray(content)) {
+      for (const b of content) {
+        if (!b || typeof b !== 'object') continue;
+        if (b.type === 'text' && b.text) chars += String(b.text).length;
+        else if (b.type === 'tool-result') chars += String(b.content || '').length;
+        else if (b.type === 'tool-call') {
+          chars += String(b.name || '').length + String(b.arguments || '').length;
+        } else if (b.type === 'image' || b.type === 'file') images++;
+      }
+    } else if (typeof content === 'string') {
+      chars += content.length;
+    }
+  }
+
+  return Math.ceil(chars / 3) + images * 1000;
+}
+
 class WorkbuddyAdapter {
   /**
    * @param {object} opts
@@ -58,6 +89,8 @@ class WorkbuddyAdapter {
       lastErrorAt: 0,
       inflight: 0,
       byAccount: {}, // uid → 命中次数
+      // 最近 20 次请求的逐次记录（仅内存，重启清零）
+      recent: [],
     };
   }
 
@@ -83,13 +116,20 @@ class WorkbuddyAdapter {
 
     const { realm, bare } = C.resolveModel(params.model);
     st.lastModel = bare;
+    const context = estimateContextTokens(params.system, params.messages);
+
+    // 首字时间与 usage 在外层捕获，供 recent 记录
+    let firstTokenAt = 0;
+    const usage = { promptTokens: 0, completionTokens: 0, cachedTokens: 0 };
+    let account = '';
 
     let settled = false;
     const settle = (err) => {
       if (settled) return;
       settled = true;
+      const ms = Date.now() - t0;
       st.inflight -= 1;
-      st.lastMs = Date.now() - t0;
+      st.lastMs = ms;
       if (err) {
         st.fail += 1;
         st.lastError = String(err.message || err).slice(0, 300);
@@ -98,10 +138,45 @@ class WorkbuddyAdapter {
         st.ok += 1;
         st.lastOkAt = Date.now();
       }
+
+      st.recent.push({
+        at: t0,
+        model: bare,
+        realm,
+        account,
+        ok: !err,
+        context,
+        firstMs: firstTokenAt ? firstTokenAt - t0 : 0,
+        ms,
+        rate:
+          usage.completionTokens > 0 && ms > 0
+            ? Math.round((usage.completionTokens / (ms / 1000)) * 10) / 10
+            : 0,
+        promptTokens: usage.promptTokens,
+        completionTokens: usage.completionTokens,
+        cachedTokens: usage.cachedTokens,
+        error: err ? String(err.message || err).slice(0, 200) : '',
+      });
+      if (st.recent.length > 20) st.recent.splice(0, st.recent.length - 20);
     };
 
     try {
-      yield* this._run(params, realm, bare, t0);
+      for await (const chunk of this._run(params, realm, bare, t0, {
+        onFirstToken: () => {
+          if (!firstTokenAt) firstTokenAt = Date.now();
+        },
+        onUsage: (u) => {
+          usage.promptTokens = u.promptTokens || 0;
+          usage.completionTokens = u.completionTokens || 0;
+          const c = u.cachedTokens;
+          usage.cachedTokens = typeof c === 'number' ? c : Number((c && c.read) || 0);
+        },
+        onAccount: (uid) => {
+          account = uid;
+        },
+      })) {
+        yield chunk;
+      }
       settle(null);
     } catch (e) {
       settle(e);
@@ -118,7 +193,7 @@ class WorkbuddyAdapter {
    *   - 遇到"换号也没用"的错误（内容审核 / prompt 超限 / 图片错误 / 参数错误）
    *   - 客户端断连
    */
-  async *_run(params, realm, bare, t0) {
+  async *_run(params, realm, bare, t0, hooks = {}) {
     const stickyKey = StickyRouter.extractKey(params);
     const tried = new Set();
     let lastError = null;
@@ -239,13 +314,32 @@ class WorkbuddyAdapter {
           const retryAfter = classify.parseRetryAfter(res.headers);
           const isModelRate = classify.isModelRateLimit(text);
 
-          this.pool.penalize(acct.uid, kind, {
-            model: bare,
-            resetAt,
-            retryAfter,
-            isModelRateLimit: isModelRate,
-            reason: `${res.status} ${kind}`,
-          });
+          /**
+           * 401 且没有业务信封（APISIX 拦截页）→ token 实际已失效。
+           *
+           * 为什么单独处理：本地 expiresAt 可能显示还有效，但 token 已被
+           * 别处（如 NAS 上的另一套网关）轮换作废。这种情况 classify 会归
+           * Client（只降权不换号意义上的"惩罚"），账号会留在池里反复被选中。
+           * 实测：导入 workbuddy2api 的账户后，被对方续期过的号全是这种 401。
+           *
+           * 处理：直接标记该账户需要重新登录（禁用），下次选号跳过。
+           */
+          const isUnauthorized =
+            res.status === 401 && !/"code"\s*:/.test(text);
+
+          if (isUnauthorized) {
+            this.pool.penalize(acct.uid, ErrKind.AccountFault, {
+              reason: 'token 已失效（401，需重新登录或导入最新 auth 文件）',
+            });
+          } else {
+            this.pool.penalize(acct.uid, kind, {
+              model: bare,
+              resetAt,
+              retryAfter,
+              isModelRateLimit: isModelRate,
+              reason: `${res.status} ${kind}`,
+            });
+          }
           release();
 
           // 这些错误换号没用（请求本身的问题）
@@ -275,8 +369,9 @@ class WorkbuddyAdapter {
         if (stickyKey) this.sticky.bind(stickyKey, acct.uid);
         this.pool.noteSuccess(acct.uid);
         this.stats.byAccount[acct.uid] = (this.stats.byAccount[acct.uid] || 0) + 1;
+        if (hooks.onAccount) hooks.onAccount(acct.uid);
 
-        yield* this._streamResponse(res, params, release);
+        yield* this._streamResponse(res, params, release, hooks);
         return;
       } catch (e) {
         release();
@@ -404,7 +499,7 @@ class WorkbuddyAdapter {
 
   /* ---------------------------- SSE → StreamChunk ---------------------------- */
 
-  async *_streamResponse(res, params, release) {
+  async *_streamResponse(res, params, release, hooks = {}) {
     const decoder = new TextDecoder('utf-8');
     const parser = upstream.makeSSEParser();
     const reader = res.body.getReader();
@@ -414,6 +509,7 @@ class WorkbuddyAdapter {
     let textAcc = '';
     let reasoningAcc = '';
     let finishReason = 'stop';
+    let firstNotified = false;
     let promptTokens = 0;
     let completionTokens = 0;
     let cachedTokens = 0;
@@ -496,7 +592,14 @@ class WorkbuddyAdapter {
         if (done) break;
         const text = decoder.decode(value, { stream: true });
         for (const ev of parser.push(text)) {
-          for (const chunk of handle(ev)) yield chunk;
+          for (const chunk of handle(ev)) {
+            // 首个有效增量即"首字"，供 recent 统计
+            if (hooks.onFirstToken && !firstNotified && chunk.type.endsWith('_delta')) {
+              firstNotified = true;
+              hooks.onFirstToken();
+            }
+            yield chunk;
+          }
         }
       }
       for (const ev of parser.flush()) {
@@ -544,6 +647,7 @@ class WorkbuddyAdapter {
         this.stats.promptTokens += promptTokens;
         this.stats.completionTokens += completionTokens;
         if (cachedTokens > 0) this.stats.cachedTokens += cachedTokens;
+        if (hooks.onUsage) hooks.onUsage(u);
         yield { type: 'usage', usage: u };
       }
 
