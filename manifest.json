@@ -1,7 +1,7 @@
 {
   "id": "provider-workbuddy",
   "name": "腾讯 WorkBuddy",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "腾讯 WorkBuddy / CodeBuddy 供应商：插件自持账户池，多账户加权轮替、会话粘性、冷却与自动换号",
   "author": "ai-sherry-dev",
   "category": "user",

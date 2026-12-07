@@ -1,6 +1,6 @@
 {
   "name": "provider-workbuddy",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "WorkBuddy provider pack for guada — 插件自持账户池，多账户轮替",
   "private": true,
   "main": "index.js",
