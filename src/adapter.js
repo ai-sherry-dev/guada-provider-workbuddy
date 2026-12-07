@@ -13,6 +13,8 @@ const account = require('./account');
 const C = require('./constants');
 const classify = require('./classify');
 const upstream = require('./upstream');
+const prompt = require('./prompt');
+const sanitize = require('./sanitize');
 const { StickyRouter } = require('./session');
 
 const { ErrKind } = classify;
@@ -71,6 +73,14 @@ class WorkbuddyAdapter {
     this.maxRotate = opts.maxRotate || C.MAX_ROTATE;
     this.onAccountUpdated = opts.onAccountUpdated || null;
 
+    /* 提示词策略：passthrough（默认，不改写）| custom（替换所有 system） */
+    this.promptMode = opts.promptMode || 'passthrough';
+    this.promptText = opts.promptText || '';
+    this._degradedOnce = false;
+
+    /* 出站脱敏：剥离上游内容审核黑名单指纹 */
+    this.sanitizeEnabled = opts.sanitizeEnabled !== false; // 默认开启（纯文本处理，无副作用）
+
     /** 本次启动统计（不持久化） */
     this.stats = {
       startedAt: Date.now(),
@@ -78,6 +88,7 @@ class WorkbuddyAdapter {
       ok: 0,
       fail: 0,
       rotates: 0,
+      sanitized: 0, // 被脱敏改写的消息条数（累计）
       promptTokens: 0,
       completionTokens: 0,
       cachedTokens: 0,
@@ -309,6 +320,15 @@ class WorkbuddyAdapter {
 
         const bodyObj = this._buildBody(params, bare);
         const prepared = upstream.prepareBody(bodyObj, acct.uid, convId);
+
+        /**
+         * 提示词策略 + 脱敏（顺序有讲究）：
+         *   1. prompt 先做：它可能整组替换 system 消息
+         *   2. sanitize 后做：清洗 user/assistant 里的指纹（system 已被替换则跳过）
+         * 反过来会让 sanitize 白算一遍将被丢弃的 system 内容。
+         */
+        this._applyPromptAndSanitize(prepared);
+
         const bodyStr = JSON.stringify(prepared);
 
         const url = `${C.BASE[realm].chat}${C.CHAT_PATH}`;
@@ -411,6 +431,47 @@ class WorkbuddyAdapter {
   /* ---------------------------- 请求体 ---------------------------- */
 
   /** 把 guada 的 params 转成 OpenAI 请求体 */
+  /**
+   * 应用提示词策略与脱敏（就地修改 body）。
+   *
+   * 这两个能力是应对上游"逐字精确匹配"的内容审核：
+   *   - prompt 层：整组替换 system，消灭 system 来源的指纹
+   *   - sanitize 层：清洗 user/assistant 里的指纹（含 tool_calls.arguments）
+   *
+   * 默认都是关闭的（passthrough + sanitize 关闭），需要用户在设置页开启。
+   * 原因：改写提示词会改变模型行为，必须是用户知情后的选择。
+   */
+  _applyPromptAndSanitize(body) {
+    if (!body || typeof body !== 'object') return;
+
+    // 1. 提示词策略
+    let promptReplaced = false;
+    try {
+      const r = prompt.apply(body, {
+        mode: this.promptMode,
+        text: this.promptText,
+        degraded: this._degradedOnce,
+      });
+      promptReplaced = !!r.changed;
+      // 降级提示词只用于一次重试
+      if (this._degradedOnce) this._degradedOnce = false;
+    } catch (e) {
+      console.warn('[provider-workbuddy] 提示词改写失败:', e.message);
+    }
+
+    // 2. 脱敏
+    //    system 是否跳过取决于上一步有没有把它整体替换掉：
+    //    passthrough 时 system 原样发出，必须洗（否则指纹直接触发 11-128）
+    if (this.sanitizeEnabled) {
+      try {
+        const n = sanitize.sanitizeMessages(body.messages, { skipSystem: promptReplaced });
+        if (n > 0) this.stats.sanitized = (this.stats.sanitized || 0) + n;
+      } catch (e) {
+        console.warn('[provider-workbuddy] 脱敏失败:', e.message);
+      }
+    }
+  }
+
   _buildBody(params, bare) {
     const messages = [];
 

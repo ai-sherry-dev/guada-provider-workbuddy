@@ -57,9 +57,18 @@ class WorkbuddyProviderPlugin {
     this.pool = new Pool({ accounts, state, store: this.store });
     this.sticky = new StickyRouter();
 
+    // 恢复提示词 / 脱敏设置（默认：passthrough + 脱敏开启）
+    let transform = {};
+    try {
+      transform = (await api.getValue?.('transform')) || {};
+    } catch {}
+
     this.adapter = new WorkbuddyAdapter({
       pool: this.pool,
       sticky: this.sticky,
+      promptMode: transform.promptMode || 'passthrough',
+      promptText: transform.promptText || '',
+      sanitizeEnabled: transform.sanitizeEnabled !== false,
       onAccountUpdated: (uid, acct) => {
         // token 刷新后原子写回账户文件
         try {
@@ -319,6 +328,73 @@ class WorkbuddyProviderPlugin {
       /* ---- 统计 ---- */
 
       wb_stats: async () => ({ ok: true, stats: this.adapter.statsSnapshot() }),
+
+      /* ---- 提示词策略 / 脱敏设置 ---- */
+
+      /**
+       * 读取当前设置。
+       *
+       * promptMode: passthrough（默认，不改写）| custom（替换所有 system）
+       * sanitizeEnabled: 是否剥离上游内容审核黑名单指纹（默认 true）
+       */
+      wb_get_transform: async () => ({
+        ok: true,
+        promptMode: this.adapter.promptMode,
+        promptText: this.adapter.promptText,
+        sanitizeEnabled: this.adapter.sanitizeEnabled,
+        defaultCustomPrompt: require('./src/prompt').DEFAULT_CUSTOM,
+        degradedPrompt: require('./src/prompt').DEGRADED,
+        sanitizedCount: this.adapter.stats.sanitized || 0,
+      }),
+
+      /** 更新设置（立即生效，不需重启） */
+      wb_set_transform: async (args = {}) => {
+        if (args.promptMode != null) {
+          const m = String(args.promptMode);
+          if (!['passthrough', 'custom'].includes(m)) {
+            throw new Error('promptMode 只能是 passthrough 或 custom');
+          }
+          this.adapter.promptMode = m;
+        }
+        if (args.promptText != null) {
+          this.adapter.promptText = String(args.promptText);
+        }
+        if (args.sanitizeEnabled != null) {
+          this.adapter.sanitizeEnabled = !!args.sanitizeEnabled;
+        }
+
+        // 持久化到插件设置
+        try {
+          await this.api?.setValue?.('transform', {
+            promptMode: this.adapter.promptMode,
+            promptText: this.adapter.promptText,
+            sanitizeEnabled: this.adapter.sanitizeEnabled,
+          });
+        } catch {}
+
+        return {
+          ok: true,
+          promptMode: this.adapter.promptMode,
+          sanitizeEnabled: this.adapter.sanitizeEnabled,
+        };
+      },
+
+      /** 试跑脱敏：让用户看到自己的提示词会被改成什么样 */
+      wb_preview_sanitize: async (args = {}) => {
+        const text = String(args.text || '');
+        if (!text) return { ok: true, changed: false, output: '' };
+        const sanitize = require('./src/sanitize');
+        const prompt = require('./src/prompt');
+        const out = sanitize.sanitizeText(text);
+        const hasFp = sanitize.hasFingerprint(text);
+        return {
+          ok: true,
+          hasFingerprint: hasFp,
+          changed: out !== text,
+          output: out,
+          defaultCustomPrompt: prompt.DEFAULT_CUSTOM,
+        };
+      },
 
       wb_reset_stats: async () => {
         const s = this.adapter.stats;

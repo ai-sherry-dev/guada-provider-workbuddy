@@ -75,6 +75,15 @@
       var confirmOpen = ref(false);
       var confirmTarget = ref(null);
 
+      // 提示词 / 脱敏
+      var transform = ref(null);
+      var transformBusy = ref(false);
+      var promptMode = ref('passthrough');
+      var promptText = ref('');
+      var sanitizeEnabled = ref(true);
+      var previewText = ref('');
+      var previewOut = ref(null);
+
       // 模型
       var models = ref(null);
       var modelsRealm = ref('cn');
@@ -291,6 +300,50 @@
 
       /* ---- 模型 ---- */
 
+      async function loadTransform() {
+        try {
+          var r = await call('wb_get_transform', {});
+          if (r && r.ok) {
+            transform.value = r;
+            promptMode.value = r.promptMode || 'passthrough';
+            promptText.value = r.promptText || '';
+            sanitizeEnabled.value = r.sanitizeEnabled !== false;
+            if (!promptText.value) promptText.value = r.defaultCustomPrompt || '';
+          }
+        } catch (e) {
+          /* 设置读取失败不阻断主流程 */
+        }
+      }
+
+      async function saveTransform() {
+        transformBusy.value = true;
+        error.value = '';
+        info.value = '';
+        try {
+          var r = await call('wb_set_transform', {
+            promptMode: promptMode.value,
+            promptText: promptMode.value === 'custom' ? promptText.value : '',
+            sanitizeEnabled: sanitizeEnabled.value,
+          });
+          info.value = '设置已保存（立即生效）';
+          await loadTransform();
+        } catch (e) {
+          error.value = String((e && e.message) || e);
+        } finally {
+          transformBusy.value = false;
+        }
+      }
+
+      async function runPreview() {
+        var txt = String(previewText.value || '').trim();
+        if (!txt) return;
+        try {
+          previewOut.value = await call('wb_preview_sanitize', { text: txt });
+        } catch (e) {
+          error.value = String((e && e.message) || e);
+        }
+      }
+
       async function loadModels(realm) {
         modelsRealm.value = realm || modelsRealm.value;
         modelsBusy.value = true;
@@ -308,6 +361,7 @@
 
       onMounted(function () {
         reload();
+        loadTransform();
         refreshTimer = setInterval(function () {
           if (!busy.value && !loginPending.value) reload();
         }, 15000);
@@ -768,6 +822,139 @@
         return h('section', null, [sectionHeader('可用模型'), h('div', { class: CARD }, children)]);
       }
 
+      /**
+       * 提示词策略 + 脱敏设置。
+       *
+       * 两个能力都默认关闭/开启有讲究：
+       *   - 提示词改写会改变模型行为 → 默认 passthrough，用户主动开
+       *   - 脱敏只是删除客户端的元数据指纹 → 默认开启，无副作用
+       */
+      function transformSection() {
+        var t = transform.value;
+        var children = [];
+
+        // 提示词模式
+        children.push(
+          h('div', { class: 'px-4 py-3.5 flex flex-col gap-3' }, [
+            h('div', { class: 'flex flex-wrap items-center gap-3' }, [
+              h('span', { class: 'text-sm text-gray-700 dark:text-[#c9cad0]' }, '系统提示词'),
+              h(GdSegmented, {
+                options: [
+                  { label: '原样透传', value: 'passthrough' },
+                  { label: '替换为自定义', value: 'custom' },
+                ],
+                modelValue: promptMode.value,
+                'onUpdate:modelValue': function (v) { promptMode.value = v; },
+              }),
+            ]),
+            h('p', { class: 'm-0 ' + MUTED },
+              '上游按逐字精确匹配审核 system 提示词，Claude Code / Codex 的模板句会被误判拦截。' +
+              '「替换为自定义」会删掉所有 system/developer 消息，换成本插件的中性提示词。'),
+
+            promptMode.value === 'custom'
+              ? h(GdFormField, { label: '自定义提示词' }, slotNodes([
+                  h(GdInput, {
+                    type: 'textarea',
+                    rows: 8,
+                    modelValue: promptText.value,
+                    'onUpdate:modelValue': function (v) { promptText.value = v; },
+                  }),
+                ]))
+              : null,
+          ]),
+        );
+
+        // 脱敏开关
+        children.push(
+          h('div', { class: 'px-4 py-3.5 border-t border-gray-100 dark:border-[#2e3035] flex flex-col gap-2' }, [
+            h('div', { class: 'flex items-center justify-between gap-3' }, [
+              h('span', { class: 'text-sm text-gray-700 dark:text-[#c9cad0]' }, '出站脱敏'),
+              h(GdTag, {
+                type: sanitizeEnabled.value ? 'success' : 'info',
+                effect: 'plain',
+                size: 'small',
+              }, slotText(sanitizeEnabled.value ? '已开启' : '已关闭')),
+            ]),
+            h('p', { class: 'm-0 ' + MUTED },
+              '剥离历史消息里会被上游拦截的客户端指纹：Claude Code / Codex 的模板句（每句只改一个词，语义不变）、' +
+              'x-anthropic-billing-* 头信息、裸数字错误码 11-128。只动 user/assistant 消息，图片不动。'),
+            h('div', { class: 'flex flex-wrap items-center gap-2' }, [
+              h(GdButton, {
+                size: 'small',
+                type: sanitizeEnabled.value ? 'danger' : 'primary',
+                plain: true,
+                disabled: transformBusy.value,
+                onClick: function () {
+                  sanitizeEnabled.value = !sanitizeEnabled.value;
+                  saveTransform();
+                },
+              }, slotText(sanitizeEnabled.value ? '关闭脱敏' : '开启脱敏')),
+              t && t.sanitizedCount
+                ? h('span', { class: 'text-[11px] text-gray-400 dark:text-[#777982]' },
+                    '本次启动已改写 ' + t.sanitizedCount + ' 条消息')
+                : null,
+            ]),
+          ]),
+        );
+
+        // 试跑
+        children.push(
+          h('div', { class: 'px-4 py-3.5 border-t border-gray-100 dark:border-[#2e3035] flex flex-col gap-2' }, [
+            h('div', { class: 'text-sm text-gray-700 dark:text-[#c9cad0]' }, '脱敏效果试跑'),
+            h(GdInput, {
+              type: 'textarea',
+              rows: 3,
+              modelValue: previewText.value,
+              'onUpdate:modelValue': function (v) { previewText.value = v; },
+              placeholder: '粘贴一段提示词，看看会被改成什么样…',
+            }),
+            h('div', { class: 'flex items-center gap-2' }, [
+              h(GdButton, { size: 'small', onClick: runPreview }, slotText('试跑')),
+            ]),
+            previewOut.value
+              ? h('div', { class: 'flex flex-col gap-2' }, [
+                  h(GdTag, {
+                    type: previewOut.value.changed ? 'warning' : 'success',
+                    effect: 'plain',
+                    size: 'small',
+                  }, slotText(
+                    previewOut.value.changed
+                      ? '会改写（命中 ' + (previewOut.value.hasFingerprint ? '指纹' : '规则') + '）'
+                      : '不会改写',
+                  )),
+                  previewOut.value.changed
+                    ? h('pre', {
+                        style: {
+                          margin: 0,
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid var(--gd-color-border)',
+                          background: 'var(--gd-color-surface-subtle)',
+                          fontSize: '11.5px',
+                          lineHeight: '1.65',
+                          whiteSpace: 'pre-wrap',
+                          wordBreak: 'break-word',
+                          maxHeight: '220px',
+                          overflow: 'auto',
+                        },
+                      }, previewOut.value.output)
+                    : null,
+                ])
+              : null,
+          ]),
+        );
+
+        // 保存按钮
+        children.push(
+          h('div', { class: 'px-4 py-3.5 border-t border-gray-100 dark:border-[#2e3035] flex justify-end gap-2' }, [
+            h(GdButton, { size: 'small', loading: transformBusy.value, type: 'primary', onClick: saveTransform },
+              slotText('保存设置')),
+          ]),
+        );
+
+        return h('section', null, [sectionHeader('提示词与脱敏'), h('div', { class: CARD }, children)]);
+      }
+
       function noticeSection() {
         return h(GdAlert, {
           type: 'warning',
@@ -806,6 +993,7 @@
           addSection(),
           statsSection(),
           modelsSection(),
+          transformSection(),
           noticeSection(),
           footerNote(),
 
