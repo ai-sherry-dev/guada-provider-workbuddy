@@ -1,0 +1,208 @@
+type: workbuddy
+name: 腾讯 WorkBuddy
+description: 腾讯 WorkBuddy / CodeBuddy —— 插件自持账户池，多账户加权轮替、会话粘性、冷却与自动换号
+protocol: workbuddy
+defaultApiUrl: https://copilot.tencent.com/v2
+avatarUrl: logo.svg
+
+# 模型清单来自上游 /v3/config 的实测结果（2026-12）。
+# 完整清单可在设置页「可用模型」里动态拉取（64+ 个）。
+# 这里只列常用的；要加别的模型，直接复制一段改 modelName 即可。
+models:
+  - modelName: cn:auto
+    name: Auto（自动选路）
+    thinkingEfforts: [low, high, max]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 256000
+      maxOutputTokens: 32000
+
+  - modelName: cn:glm-5.4
+    name: GLM-5.4
+    thinkingEfforts: [low, high, max]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 1000000
+      maxOutputTokens: 32000
+
+  - modelName: cn:glm-5.3
+    name: GLM-5.3
+    thinkingEfforts: [low, high, max]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 1000000
+      maxOutputTokens: 32000
+
+  - modelName: cn:glm-5.3-flash
+    name: GLM-5.3 Flash
+    thinkingEfforts: [low, high]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 1000000
+      maxOutputTokens: 32000
+
+  - modelName: cn:deepseek-v4-pro
+    name: DeepSeek-V4 Pro
+    thinkingEfforts: [low, high, max]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 1000000
+      maxOutputTokens: 32000
+
+  - modelName: cn:deepseek-v4.1-flash
+    name: DeepSeek-V4.1 Flash
+    thinkingEfforts: [low, high]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 1000000
+      maxOutputTokens: 32000
+
+  - modelName: cn:kimi-k3.1-pro
+    name: Kimi K3.1 Pro
+    thinkingEfforts: [low, high, max]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 1000000
+      maxOutputTokens: 32000
+
+  - modelName: cn:kimi-k3-1
+    name: Kimi K3
+    thinkingEfforts: [low, high, max]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 1000000
+      maxOutputTokens: 32000
+
+  - modelName: cn:hy4std
+    name: 混元 HY4
+    thinkingEfforts: [low, high, max]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 960000
+      maxOutputTokens: 32000
+
+  - modelName: cn:hy4flash
+    name: 混元 HY4 Flash
+    thinkingEfforts: [low, high]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 960000
+      maxOutputTokens: 32000
+
+  - modelName: cn:minimax-m4
+    name: MiniMax-M4
+    thinkingEfforts: [low, high]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 1000000
+      maxOutputTokens: 32000
+
+  - modelName: cn:step-5
+    name: Step-5
+    thinkingEfforts: [low, high]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 1000000
+      maxOutputTokens: 32000
+
+  - modelName: cn:mimo-v2.6-pro
+    name: MiMo V2.6 Pro
+    thinkingEfforts: [low, high]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 1000000
+      maxOutputTokens: 32000
+
+  - modelName: cn:space-bunny
+    name: Space Bunny
+    thinkingEfforts: [low, high]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 1000000
+      maxOutputTokens: 32000
+
+  - modelName: cn:fast-model
+    name: Fast Model（快速）
+    thinkingEfforts: [low]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 300000
+      maxOutputTokens: 32000
+
+  - modelName: cn:balanced-model
+    name: Balanced Model（均衡）
+    thinkingEfforts: [low, high]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 300000
+      maxOutputTokens: 32000
+
+  - modelName: cn:deep-model
+    name: Deep Model（深度）
+    thinkingEfforts: [low, high, max]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 300000
+      maxOutputTokens: 32000
+
+  - modelName: global:auto
+    name: Auto（国际版）
+    thinkingEfforts: [low, high, max]
+    modelType: text
+    config:
+      inputCapabilities: [text, image]
+      outputCapabilities: [text]
+      features: [tools, vision]
+      contextWindow: 256000
+      maxOutputTokens: 32000
