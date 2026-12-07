@@ -185,9 +185,10 @@ class WorkbuddyAdapter {
               }
             }
           } catch (e) {
-            // 续期失败：按账号故障处理，换号
+            // 续期失败：该账户的 refresh token 已失效，需要重新登录。
+            // 按账号故障禁用（不是临时限流，重试等不来恢复）。
             this.pool.penalize(acct.uid, ErrKind.AccountFault, {
-              reason: `续期失败：${C.truncate(e.message, 100)}`,
+              reason: `续期失败（需重新登录）：${C.truncate(e.message, 100)}`,
             });
             release();
             lastError = e;

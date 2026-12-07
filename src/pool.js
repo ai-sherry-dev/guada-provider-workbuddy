@@ -120,7 +120,18 @@ class Pool {
 
   /* ---------------------------- 健康判定 ---------------------------- */
 
-  /** 账号级健康：未禁用、未冷却、未熔断、未降权 */
+  /**
+   * 账号级健康：未禁用、未冷却、未熔断、未降权、**token 未过期**。
+   *
+   * token 检查是必须的：过期的 access token 会被上游直接 401，而
+   * 401 走 AccountFault 会误把账号永久禁用。这里提前排除，让选号跳过它
+   * （如果它有 refresh token，adapter 会在选中后自动续期；但完全过期的
+   * access token 连续期都不该先发请求）。
+   *
+   * 例外：有 refresh token 且已过期的账号仍算「可修」，但选号时优先选
+   * 真能直接用的。所以这里返回 false，由 adapter 的续期路径处理——
+   * 实际上 better 的做法是：过期的跳过，除非池里没有别的选择。
+   */
   healthy(uid, now = Date.now()) {
     const e = this.entries.get(uid);
     if (!e) return false;
@@ -128,6 +139,21 @@ class Pool {
     if (e.until > now) return false;
     if (e.breakerUntil > now) return false;
     if (e.degradeUntil > now) return false;
+    // token 已过期且无法续期 → 不可用
+    const a = this.accounts.get(uid);
+    if (a && a.expiresAt && a.expiresAt < now && !a.refreshToken) return false;
+    return true;
+  }
+
+  /**
+   * 强制可用性：token 已过期但有 refresh token 的账号算「可修」，
+   * 供全冷却兜底时使用（adapter 选中后会先续期）。
+   */
+  repairable(uid, now = Date.now()) {
+    const e = this.entries.get(uid);
+    if (!e) return false;
+    if (e.disabled || e.manualDisabled) return false;
+    if (e.until > now || e.breakerUntil > now || e.degradeUntil > now) return false;
     return true;
   }
 
@@ -146,6 +172,21 @@ class Pool {
     if (!a) return true;
     const limit = this.limits[C.realmOf(a)] || C.DEFAULT_MAX_IN_FLIGHT.cn;
     return (this.inFlight.get(uid) || 0) >= limit;
+  }
+
+  /**
+   * 是否需要先续期才能用（token 已过期）。
+   *
+   * 选号时把它当作**软降级**：优先选不需要续期的账户，只有在没有别的
+   * 选择时才选它（它会先续期再发请求，多一次往返）。
+   *
+   * 为什么不直接排除：如果池里只剩这种账户，排除会导致完全不可用；
+   * 而续期可能仍然成功（比如长时间没请求但 refresh token 还有效）。
+   */
+  needsRepairFirst(uid, now = Date.now()) {
+    const a = this.accounts.get(uid);
+    if (!a) return false;
+    return !!(a.expiresAt && a.expiresAt < now);
   }
 
   /* ---------------------------- 在途租约 ---------------------------- */
@@ -200,13 +241,22 @@ class Pool {
     for (const e of this.entries.values()) this._pruneExpired(e, now);
 
     const candidates = [];
+    const needRepair = []; // token 已过期、需要先续期的
     for (const [uid, a] of this.accounts) {
       if (tried && tried.has(uid)) continue;
       if (C.realmOf(a) !== realm) continue;
       const ok = model ? this.healthyForModel(uid, model, now) : this.healthy(uid, now);
       if (!ok) continue;
       if (this.inFlightFull(uid)) continue;
-      candidates.push({ uid, a, e: this.entries.get(uid) });
+      const c = { uid, a, e: this.entries.get(uid) };
+      // 软降级：token 已过期的排后面（会多一次续期往返）
+      if (this.needsRepairFirst(uid, now)) needRepair.push(c);
+      else candidates.push(c);
+    }
+
+    // 有可直接用的账户就不用需要续期的
+    if (!candidates.length && needRepair.length) {
+      candidates.push(...needRepair);
     }
 
     if (!candidates.length) {
@@ -589,6 +639,9 @@ class Pool {
         expiresAt: a.expiresAt || 0,
         needsRefresh: require('./account').needsRefresh(a),
         hasRefreshToken: !!a.refreshToken,
+        // token 已过期（且无 refresh token 可修）→ UI 显示"token 已过期"
+        tokenExpired: !!(a.expiresAt && a.expiresAt < now),
+        repairable: this.repairable(a.uid, now),
       };
     });
   }

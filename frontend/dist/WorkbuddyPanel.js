@@ -430,6 +430,12 @@
             '已禁用',
           ]);
         }
+        if (a.tokenExpired) {
+          return h('span', { style: S.badge }, [
+            h('span', { style: [S.dot, { background: '#dc2626' }] }),
+            a.hasRefreshToken ? 'token 过期（可续期）' : 'token 已过期',
+          ]);
+        }
         if (a.cooling) {
           return h('span', { style: S.badge }, [
             h('span', { style: [S.dot, { background: '#d97706' }] }),
@@ -482,11 +488,20 @@
         }
         if (a.expiresAt) {
           var mins = Math.round((a.expiresAt - Date.now()) / 60000);
-          var txt = mins <= 0 ? '已过期' : mins > 1440 ? Math.round(mins / 1440) + ' 天后过期' : mins + ' 分钟后过期';
+          var txt;
+          if (a.tokenExpired) {
+            txt = '已过期 ' + Math.abs(Math.round(mins / 1440)) + ' 天';
+          } else if (mins <= 0) {
+            txt = '已过期';
+          } else if (mins > 1440) {
+            txt = Math.round(mins / 1440) + ' 天后过期';
+          } else {
+            txt = mins + ' 分钟后过期';
+          }
           rows.push(
             h('div', { style: { fontSize: '11.5px', opacity: 0.7 } }, [
               'token ',
-              h('span', { style: a.needsRefresh ? S.warn : null }, txt),
+              h('span', { style: a.tokenExpired ? S.err : a.needsRefresh ? S.warn : null }, txt),
             ]),
           );
         }
