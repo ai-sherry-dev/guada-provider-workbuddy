@@ -579,14 +579,13 @@
         var s = ov.stats;
 
         var cells = [
-          { k: '请求次数', v: String(s.requests) },
           { k: '成功 / 失败', v: s.ok + ' / ' + s.fail },
-          { k: '成功率', v: s.successRate == null ? '—' : s.successRate + '%' },
           { k: '换号次数', v: String(s.rotates) },
-          { k: '输入 token', v: fmtNum(s.promptTokens) },
-          { k: '输出 token', v: fmtNum(s.completionTokens) },
+          {
+            k: '输入 / 输出 token',
+            v: fmtNum(s.promptTokens) + ' / ' + fmtNum(s.completionTokens),
+          },
           { k: '缓存命中', v: fmtNum(s.cachedTokens) },
-          { k: '在途', v: String(s.inflight) },
         ];
 
         var recent = Array.isArray(s.recent) ? s.recent.slice().reverse() : [];
