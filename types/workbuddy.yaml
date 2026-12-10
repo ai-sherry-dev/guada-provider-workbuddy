@@ -4,6 +4,8 @@ description: 腾讯 WorkBuddy / CodeBuddy —— 插件自持账户池，多账�
 protocol: workbuddy
 defaultApiUrl: https://copilot.tencent.com/v2
 apiKeyOptional: true
+# 插件自持账户池：多实例共享同一 adapter/pool，没有独立语义，只允许一个实例
+multiInstance: false
 avatarUrl: icon.png
 
 # 模型清单来自上游 /v3/config 的实测结果（2026-12）。
